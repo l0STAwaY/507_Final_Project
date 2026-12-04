@@ -18,6 +18,7 @@ header-includes:
 ## Data Load and summary
 
 ```{r}
+set.seed(2026)
 library(tidyverse)
 library(ggplot2)
 library(performance)
@@ -146,22 +147,31 @@ summary(randhealth)
 ```
 
 ```{r}
-
+set.seed(2026)
 # AVERAGEING THE DATA
+
+randhealth$health <- with(randhealth,
+  ifelse(hlthp == 1, "Poor",
+  ifelse(hlthf == 1, "Fair",
+  ifelse(hlthg == 1, "Good", "Excellent")))
+)
 
 variables <- c(
   "mdvis", "coins", "income", "xage",
-  "female", "educdec", "black", "mdeoff", "pioff"
+  "female", "educdec", "black", "mdeoff", "pioff","num", "hlthg", "hlthf", "hlthp"
 )
 
 randhealth_mean <- randhealth %>%
   group_by(zper) %>%
   summarise(
     across(all_of(variables), ~ mean(.x, na.rm = TRUE)),
+    site = first(site)
   ) %>% ungroup() %>%
   mutate(mdvis = floor(mdvis))
 
 summary(randhealth_mean)
+
+
 
 ```
 
@@ -276,7 +286,7 @@ H_A: \text{At least one treatment group has a different attrition rate.}
 Our data confirms that random absences occur because some participants have gaps followed by returns, but it does not establish that the absence probability $p$ is constant across years or that absences are independent. The two-explanation model of random absence or permanent attrition is consistent with the observed histories,that we only observe these two cases in our data. but we cannot rule out other causes of missingness or distinguish permanent attrition from repeated random absence.
 
 
-We assume a common random-absence probability (p) across study years. In our data, we observe only 12 participants with a missing year followed by a return. These observed absences are distributed unevenly across years, with 9 occurring in year 2, 1 in year 3, and 2 in year 4. Given the small number of observed events, estimating a separate absence probability for each year would produce unstable estimates. Therefore, we pool the observed missingness patterns to estimate one common probability (p), allowing us to use the available information more efficiently. However, we do not have sufficient data to confirm or reject the assumption that the underlying random-absence probability remains constant across years. We therefore treat constant (p) as a simplifying modeling assumption rather than an empirically verified property of the data.
+We assume a common random-absence probability (p) across study years estimated via. In our data, we observe only 12 participants with a missing year followed by a return. These observed absences are distributed unevenly across years, with 9 occurring in year 2, 1 in year 3, and 2 in year 4. Given the small number of observed events, estimating a separate absence probability for each year would produce unstable estimates. Therefore, we pool the observed missingness patterns to estimate one common probability (p), allowing us to use the available information more efficiently. However, we do not have sufficient data to confirm or reject the assumption that the underlying random-absence probability remains constant across years. We therefore treat constant (p) as a simplifying modeling assumption rather than an empirically verified property of the data.
 
 Here, in my personal opinion, I would therefore recommend a sensitivity analysis: calculate the attrition estimates using a few plausible values of \(p\), such as \(0.02\), \(0.05\), and \(0.10\), and see how much the conclusions change.
 
@@ -349,7 +359,7 @@ p_hat <- with(
     sum(years_between, na.rm = TRUE)
 )
 
-p_hat
+
 
 # Calculate attrition scores
 g1 <- g1 %>%
@@ -389,7 +399,7 @@ obs_diff <- max(abs(
 # Then we ask if our most  exetrme attrition observation is different from random
 # we pick the mean since we are interested if any attrition is diffent from the overall a ttrition
 
-M <- 5000
+M <- 10000
 perm_diff <- numeric(M)
 for (m in 1:M) {
   # randomy shuffle the treatments
@@ -411,6 +421,7 @@ round(c(
 
 
 ```{r}
+# summary of attrtion 
 g1 %>% count(history, sort = TRUE)
 
 g1 %>%
@@ -431,7 +442,7 @@ groups <- sort(unique(g1$coins))
 # all possible combinations
 pairs <- combn(groups, 2)
 
-M <- 5000
+M <- 10000
 results <- tibble()
 
 
@@ -482,11 +493,23 @@ results
 
 ```
 
+At the 5% significance level, we have evidence of differences between:
+- 0 and 50
+- 0 and 95
+- 0 and 100
+- 25 and 95
+- 25 and 100
+- 50 and 95
+- 95 and 100
+You do not have sufficient evidence of differences between:
+- 0 and 25
+- 25 and 50
+- 50 and 100
+
+limitation
 
 
 ## finished attrition analysis
-
-
 
 
 
@@ -494,20 +517,23 @@ results
 ```{r}
 # this is offset by year automatically
 pois_mod <- glm(
-  mdvis ~ coins + income + xage + female + educdec + black + mdeoff + pioff,
+  mdvis ~ factor(coins) + income + xage + factor(female) + educdec + black +num+ factor(site)+hlthg + hlthf +hlthp,,
   family = poisson(link = "log"),
-  data = randhealth_mean
-)
+  data = randhealth_mean)
 
 nb_mod <- MASS::glm.nb(
-  mdvis ~ coins + income + xage + female + educdec + black +mdeoff  + pioff,
-  data = randhealth_mean
-)
+ mdvis ~ factor(coins) + income + xage + factor(female) + educdec + black +num+ factor(site)+hlthg + hlthf +hlthp,
+  data = randhealth_mean)
+
+
+
 
 summary(pois_mod)
 summary(nb_mod)
 
+
 ```
+
 
 
 
@@ -545,14 +571,21 @@ This negative association is reasonable because higher coinsurance rates are ass
 ## Assessment
 # overdisprsion test
 
-```{r overdisp check1, echo=TRUE}
+
+```{r overdisp check1 pois, echo=TRUE}
+round(c(deviance_ratio = deviance(pois_mod) / df.residual(pois_mod),
+        pearson_ratio  = sum(resid(pois_mod, type = "pearson")^2) / df.residual(pois_mod)), 4)
+```
+
+
+```{r overdisp check1 nb, echo=TRUE}
 round(c(deviance_ratio = deviance(nb_mod) / df.residual(nb_mod),
         pearson_ratio  = sum(resid(nb_mod, type = "pearson")^2) / df.residual(nb_mod)), 4)
 ```
 # Test zero inflation to see if zero inflation model is needed
 
 
-```{r check 2}
+```{r check 2 nb}
 n_sims <- 500; n <- nrow(randhealth_mean)
 zero_p <- zero_nb <- max_p <- max_nb <- numeric(n_sims) # one value per simulated dataset
 for (s in 1:n_sims) {
@@ -561,15 +594,60 @@ y_nb <- rnbinom(n, mu = fitted(nb_mod), size = nb_mod$theta) # one from the nega
 zero_p[s] <- mean(y_p == 0); max_p[s] <- max(y_p)
 zero_nb[s] <- mean(y_nb == 0); max_nb[s] <- max(y_nb)
 }
-round(rbind(data = c(prop_zero = mean(randhealth_mean$y == 0), max = max(randhealth_mean$y)),
+round(rbind(data = c(prop_zero = mean(randhealth_mean$mdvis == 0), max = max(randhealth_mean$mdvis)),
 poisson = c(mean(zero_p), mean(max_p)), negbin = c(mean(zero_nb), mean(max_nb))), 4)
 
 
 ```
 
+negative binomial model fits the observed data much better than the Poisson model
 
-```{r check3, fig.width=9, fig.height=3.3, out.width="92%"}
 
+
+```{r check3 pois, fig.width=9, fig.height=3.3, out.width="92%"}
+set.seed(2026)
+# we used square root of n as the bin size
+binned <- function(x, r, m =  142) {          # average residuals in bins of x, cut at its quantiles
+  b <- cut(x, unique(quantile(x, 0:m / m)), include.lowest = TRUE)   # tied values stay in one bin
+  data.frame(x = tapply(x, b, mean), r = tapply(r, b, mean),
+             se = tapply(r, b, function(z) sd(z) / sqrt(length(z))))
+}
+binned_plot <- function(x, r, xlab, xlim = NULL, ylim = NULL) {   # drawn as arm::binnedplot does
+    # Dynamically calculate ylim if not provided by the user
+  
+  bb <- binned(x, r)
+  
+  if (is.null(ylim)) {
+    # Calculate the lowest and highest points including the error bars (± 2 * SE)
+    lower_bounds <- bb$r - 2 * bb$se
+    upper_bounds <- bb$r + 2 * bb$se
+    
+    # Pad the limits slightly (e.g., 10%) so points don't sit right on the edge
+    y_min <- min(c(lower_bounds, 0)) # Includes 0 so the baseline is visible
+    y_max <- max(upper_bounds)
+    padding <- (y_max - y_min) * 0.1
+    
+    ylim <- c(y_min - padding, y_max + padding)
+  }
+  
+
+  plot(bb$x, bb$r, type = "n", xlim = xlim, ylim = ylim, xlab = xlab, ylab = "average Pearson residual")
+  abline(0, 0, lty = 2)
+  lines(bb$x, bb$r + 2 * bb$se, col = "gray", lwd = 0.5); lines(bb$x, bb$r - 2 * bb$se, col = "gray", lwd = 0.5)
+  points(bb$x, bb$r, pch = 19, cex = 0.5)
+}
+r_nb <- resid(pois_mod, type = "pearson")
+par(mfrow = c(1, 2), mar = c(4, 4, 1, 1))
+binned_plot(fitted(pois_mod), r_nb, "fitted mean count", xlim = c(0, 6))
+# needs fixing
+# binned_plot(randhealth$, r_nb, "roach1 (pretreatment count)")
+
+```
+
+
+
+```{r check3 nb, fig.width=9, fig.height=3.3, out.width="92%"}
+set.seed(2026)
 # we used square root of n as the bin size
 binned <- function(x, r, m =  142) {          # average residuals in bins of x, cut at its quantiles
   b <- cut(x, unique(quantile(x, 0:m / m)), include.lowest = TRUE)   # tied values stay in one bin
@@ -609,24 +687,71 @@ binned_plot(fitted(nb_mod), r_nb, "fitted mean count", xlim = c(0, 6))
 ```
 
 
+
 ```{r check 4}
 # our own tests
 
+library()
+
+set.seed(2026)
 DHARMa::testZeroInflation(pois_mod)
+
+set.seed(2026)
 DHARMa::testZeroInflation(nb_mod)
 
 # test for model fit in terms of performance
+
 performance(pois_mod)
 performance(nb_mod)
 
 # graph probability integral test and persona residual tests
 
-counts <- nb_mod$y
-lambdas <- fitted(nb_mod)
+
+set.seed(2026)
+counts <- pois_mod$y
+lambdas <- fitted(pois_mod)
 rqr <- rep(NA, length(lambdas))
 for(i in 1:length(lambdas)){
   ai <- ppois(counts[i]-1, lambda=lambdas[i])
   bi <- ppois(counts[i], lambda=lambdas[i])
+  # this works even when ai=bi
+  ui <- ai + runif(1) * (bi - ai)
+  ui <- max(min(ui, 1-10^(-6)), 10^(-6))
+  rqr[i] <- qnorm(ui)
+}
+pearson.ratio <- sum(residuals(pois_mod, type = "pearson")^2) / pois_mod$df.residual
+p1 <- ggplot(data=tibble(lambda=lambdas,
+                         e=rqr)) + 
+  geom_hline(yintercept=0, linetype="dotted")+
+  geom_point(aes(x=lambda, y=e)) +
+  theme_bw()+
+  xlab(bquote(lambda))+
+  ylab("Randomized Quantile Residuals")
+p2 <- ggplot(data=tibble(e=rqr)) +
+  stat_qq(aes(sample=e)) +
+  stat_qq_line(aes(sample=e)) +
+  theme_bw() +
+  ggtitle(paste("Dispersion Ratio =", round(pearson.ratio, 4)))
+
+
+p1+p2
+
+
+set.seed(2026)
+counts <- nb_mod$y
+lambdas <- fitted(nb_mod)
+rqr <- rep(NA, length(lambdas))
+for(i in 1:length(lambdas)){
+  ai <- pnbinom(
+    counts[i] - 1,
+    mu = lambdas[i],
+    size = nb_mod$theta
+  )
+  bi <- pnbinom(
+    counts[i],
+    mu = lambdas[i],
+    size = nb_mod$theta
+  )
   # this works even when ai=bi
   ui <- ai + runif(1) * (bi - ai)
   ui <- max(min(ui, 1-10^(-6)), 10^(-6))
@@ -652,4 +777,5 @@ p1+p2
 ```
 
 
+The randomized quantile residuals are approximately normally distributed, as most points in the QQ plot follow the reference line. However, there is some deviation in the upper tail. The residuals versus fitted values plot also suggests possible changes in residual spread across fitted values, indicating that some model misspecification may remain. But we also dont have enough high count to be sure.
 
