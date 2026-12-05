@@ -309,6 +309,14 @@ set.seed(2026)
 #  until year 3
 # this is more reasonable
 # this should be the same as grou_by zper since one treament per person but just a sanity check
+
+variables2 <- c(
+  "income", "xage",
+  "female", "educdec", "black", "mdeoff", "pioff",
+  "num", "hlthg", "hlthf", "hlthp"
+)
+
+
 g1 <- randhealth %>%
   group_by(zper, coins) %>%
   summarise(
@@ -317,6 +325,8 @@ g1 <- randhealth %>%
     y3 = any(year == 3),
     y4 = any(year == 4),
     y5 = any(year == 5),
+    across(all_of(variables2), ~ mean(.x, na.rm = TRUE)),
+    site = first(site)
   ) %>% ungroup() %>%
   mutate(
     history = paste0(
@@ -419,24 +429,82 @@ round(c(
 
 ```
 
+# very close
 
 ```{r}
 # summary of attrtion 
-g1 %>% count(history, sort = TRUE)
+# very close
 
-g1 %>%
-  group_by(coins) %>%
-  summarise(
+
+g1 %>%summarise(
     mean_attrition = mean(attrition, na.rm = TRUE),
     sd_attrition = sd(attrition, na.rm = TRUE),
-    n = n()
+    n = n(),
+    expected_attrition = 0.7* (0.7 * (1 - p_hat^0) + 0.3 *  (1 - p_hat^2))+ 0.3*0
   )
+
+
+# expected value uses p_hat, which is estimated from the data. The ordinary t-test treats 21% as fixed and does not account for uncertainty in that estimate.
+# so t test is not well defined 
+# t.test(
+#   g1$attrition,
+#   mu = 0.21
+# )
 ```
 
+
+```{r}
+coins_groups <- c(0, 25, 50, 95, 100)
+
+p_values <- sapply(coins_groups, function(c) {
+
+  d <- g1 %>% filter(coins == c)
+  
+
+    
+  d <- d %>%
+  dplyr::select(
+    attrition, income, xage, female, educdec,
+    black, num, site, hlthg, hlthf, hlthp
+  ) %>%
+  na.omit()
+
+  full <- lm(
+    attrition ~ income + xage + factor(female) + educdec +
+      black + num + hlthg + hlthf + hlthp, # exlude site since for coin 100 the categorcal value site has only 1 level
+    data = d
+  )
+
+  reduced <- lm(attrition ~ 1, data = d)
+
+  anova(reduced, full)$`Pr(>F)`[2]
+})
+
+results <- data.frame(
+  coins = coins_groups,
+  p_value = p_values,
+  p_adjusted = p.adjust(p_values, method = "holm")
+)
+
+results
+
+```
+Coins 0: Significant association with observed covariates.
+
+Coins 25: Significant association.
+
+Coins 50: Significant association.
+
+Coins 95: No significant association.
+
+Coins 100: No significant association.
 
 
 ```{r}
 set.seed(2026)
+
+
+
 
 groups <- sort(unique(g1$coins))
 # all possible combinations
@@ -444,8 +512,6 @@ pairs <- combn(groups, 2)
 
 M <- 10000
 results <- tibble()
-
-
 
 for (i in 1:ncol(pairs)) {
   # treatment A
@@ -509,6 +575,245 @@ You do not have sufficient evidence of differences between:
 limitation
 
 
+Does treatment assignment (coins) affect attrition after accounting for differences in the other variables?
+example
+
+Because more people drop out of B treatment, your observed sample contains:
+A: a larger proportion of its original participants.
+B: a smaller proportion of its original participants.
+
+
+
+
+
+```{r}
+# condition on other
+set.seed(2026)
+# wether some one tropped out or not
+# g1 <- randhealth %>%
+#   group_by(zper,coins) %>%
+#   summarise(
+#     last_year = max(year),
+#   ) %>% ungroup() %>%
+#   mutate(
+#     attrition = as.numeric(last_year < max(randhealth$year))
+#   )
+
+#  until year 3
+# this is more reasonable
+# this should be the same as grou_by zper since one treament per person but just a sanity check
+
+variables2 <- c(
+  "income", "xage",
+  "female", "educdec", "black", "mdeoff", "pioff",
+  "num", "hlthg", "hlthf", "hlthp"
+)
+
+g2 <- randhealth %>%
+  group_by(zper, coins) %>%
+  summarise(
+    y1 = any(year == 1),
+    y2 = any(year == 2),
+    y3 = any(year == 3),
+    y4 = any(year == 4),
+    y5 = any(year == 5),
+    across(all_of(variables2), ~ mean(.x, na.rm = TRUE)),
+    site = first(site)
+    
+    # add the summary covaratiate variables:
+    # taking mean actually makes sense since that is what we are going to do later
+    #   #   income + xage + factor(female) + educdec + black +num+ factor(site)+hlthg + hlthf +hlthp
+    
+    
+  ) %>% ungroup() %>%
+  mutate(
+    history = paste0(
+      as.integer(y1),
+      as.integer(y2),
+      as.integer(y3),
+      as.integer(y4),
+      as.integer(y5)
+    ),
+    # First and last observed years
+    first_year = case_when(
+      y1 ~ 1L,
+      y2 ~ 2L,
+      y3 ~ 3L,
+      y4 ~ 4L,
+      y5 ~ 5L,
+      TRUE ~ NA_integer_
+    ),
+
+    last_year = case_when(
+      y5 ~ 5L,
+      y4 ~ 4L,
+      y3 ~ 3L,
+      y2 ~ 2L,
+      y1 ~ 1L,
+      TRUE ~ NA_integer_
+    ),
+
+    # Count years between first and last observations, 1L is integer
+    years_between = last_year - first_year + 1L,
+    observed_between = y1 + y2 + y3 + y4 + y5, # how many actually observed
+    # first and last apperance any missing between would mean they returned and assume to be random missing
+    missing_between = years_between - observed_between
+  )
+
+# Estimate temporary absence probability
+p_hat <- with(
+  g2,
+  sum(missing_between, na.rm = TRUE) /
+    sum(years_between, na.rm = TRUE)
+)
+
+
+
+# Calculate attrition scores
+g2 <- g2 %>%
+  mutate(
+    # Remaining years under each contract
+    k3 = pmax(3L - last_year, 0L),
+    k5 = pmax(5L - last_year, 0L),
+
+    # Attrition scores using estimated p
+    attrition_3 = 1 - p_hat^k3,
+    attrition_5 = 1 - p_hat^k5,
+
+    # Combine contract possibilities
+    attrition = case_when(
+      is.na(last_year) ~ NA_real_,
+      y4 | y5 ~ attrition_5, # if y4 or y5 is true just give attrition 5 has prob 1
+      TRUE ~ 0.7 * attrition_3 + 0.3 * attrition_5
+    )
+  )
+
+
+
+# calculates the maximum absolute difference between any coinsurance group's attrition rate and the overall average attrition rate.
+# question Are the attrition rates across coinsurance groups more different from the overall attrition rate than we would expect by random assignment?
+# We use the maximum absolute difference because it measures the most extreme departure of any coinsurance group's attrition rate from the overall average attrition rate. If even this largest difference is not statistically significant compared with the randomization distribution, then we do not have sufficient evidence that any group has an unusually different attrition rate.
+
+# We shuffle the coinsurance labels and ask:
+# - In the first shuffle, which group is most different?
+# - In the second shuffle, which group is most different? and so on
+# We record the largest difference each time.
+# random chance can make one of the group look unusually large
+# Then we ask if our most  exetrme attrition observation is different from random
+# we pick the mean since we are interested if any attrition is diffent from the overall a ttrition
+
+# Fit the observed adjusted regression
+obs_model <- lm(
+  attrition ~ coins + income + xage + female +
+    educdec + black + mdeoff + pioff + num +
+    hlthg + hlthf + hlthp + factor(site),
+  data = g2
+)
+
+obs_diff <- abs(coef(obs_model)["coins"])
+
+
+# Permutation test
+M <- 10000
+perm_diff <- numeric(M)
+
+for (m in 1:M) {
+
+  # Randomly shuffle treatment assignments at the person level
+  z <- sample(g2$coins)
+
+  # Fit the adjusted regression using shuffled treatment
+  perm_model <- lm(
+    g2$attrition ~ z + g2$income + g2$xage +
+      g2$female + g2$educdec + g2$black +
+      g2$mdeoff + g2$pioff + g2$num +
+      g2$hlthg + g2$hlthf + g2$hlthp +
+      factor(g2$site)
+  )
+
+  perm_diff[m] <- abs(coef(perm_model)["z"])
+}
+
+
+# Calculate the permutation p-value
+round(c(
+  observed = obs_diff,
+  p_value = (1 + sum(perm_diff >= obs_diff)) / (M + 1)
+), 4)
+
+```
+
+
+```{r}
+set.seed(2026)
+
+
+groups <- sort(unique(g1$coins))
+# all possible combinations
+pairs <- combn(groups, 2)
+
+M <- 10000
+results <- tibble()
+
+for (i in 1:ncol(pairs)) {
+  # treatment A
+  gA <- pairs[1, i]
+  # treatment B
+  gB <- pairs[2, i]
+  # only the two trement to be considered at the moment
+  dat <- g2 %>%
+    filter(coins %in% c(gA, gB))
+  # Observed difference
+  obs_model <- lm(
+    attrition ~ coins + income + xage + female +
+      educdec + black + mdeoff + pioff + num +
+      hlthg + hlthf + hlthp + factor(site),
+    data = dat
+  )
+  
+  obs_diff <- abs(coef(obs_model)["coins"])
+
+  # Randomization test
+
+  # Randomization test
+  perm_diff <- numeric(M)
+
+  for (m in 1:M) {
+    z <- sample(dat$coins)
+    # diifferences in mean attrition between two treatments
+    # mean since it gives us the difference in attrition
+    perm_model <- lm(
+      dat$attrition ~ z + dat$income + dat$xage +
+        dat$female + dat$educdec + dat$black +
+        dat$mdeoff + dat$pioff + dat$num +
+        dat$hlthg + dat$hlthf + dat$hlthp +
+        factor(dat$site)
+    )
+
+    perm_diff[m] <- abs(coef(perm_model)["z"])
+  }
+  
+  #  A p-value of exactly 0 is logically impossible in a permutation test because we know at least one configuration can produce that result—the one we observed.
+
+  p <- (1 + sum(abs(perm_diff) >= abs(obs_diff))) / (M + 1)
+
+  results <- rbind(results, data.frame(
+    group1 = gA,
+    group2 = gB,
+    observed_diff = obs_diff,
+    p_value = p
+  ))
+}
+
+# Adjust for 10 comparisons
+results$p_adjusted <- p.adjust(results$p_value, method = "holm")
+
+results
+# dataset summary
+
+```
+
+
 ## finished attrition analysis
 
 
@@ -517,7 +822,7 @@ limitation
 ```{r}
 # this is offset by year automatically
 pois_mod <- glm(
-  mdvis ~ factor(coins) + income + xage + factor(female) + educdec + black +num+ factor(site)+hlthg + hlthf +hlthp,,
+  mdvis ~ factor(coins) + income + xage + factor(female) + educdec + black +num+ factor(site)+hlthg + hlthf +hlthp,
   family = poisson(link = "log"),
   data = randhealth_mean)
 
