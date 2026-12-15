@@ -28,6 +28,7 @@ library(ggeffects)
 library(camerondata)
 library(haven)
 library(cobalt)
+library(xtable)
 
 
 # Load the randhealth dataset
@@ -151,24 +152,31 @@ summary(randhealth)
 set.seed(2026)
 # AVERAGEING THE DATA
 
-randhealth$health <- with(randhealth,
-  ifelse(hlthp == 1, "Poor",
-  ifelse(hlthf == 1, "Fair",
-  ifelse(hlthg == 1, "Good", "Excellent")))
-)
+randhealth <- randhealth %>%
+  mutate(health = case_when(
+    hlthp == 1 ~ 0.25,
+    hlthf == 1 ~ 0.5,
+    hlthg == 1 ~ 0.75,
+    TRUE       ~ 1L 
+  ))
 
 variables <- c(
-  "mdvis", "coins", "income", "xage",
-  "female", "educdec", "black", "mdeoff", "pioff","num", "hlthg", "hlthf", "hlthp"
+  "coins", "income", "xage",
+  "female", "educdec", "black", "mdeoff", "pioff","num","health"
 )
+
 
 randhealth_mean <- randhealth %>%
   group_by(zper) %>%
   summarise(
     across(all_of(variables), ~ mean(.x, na.rm = TRUE)),
-    site = first(site)
-  ) %>% ungroup() %>%
-  mutate(mdvis = floor(mdvis))
+    site = first(site),
+    year = n(),
+    mdvis = sum(mdvis)
+  ) %>% ungroup()
+
+
+
 randhealth_mean$coins <- factor(randhealth_mean$coins)
 summary(randhealth_mean)
 
@@ -189,7 +197,7 @@ he general formula is the weighted average of the attrition probabilities under 
 set.seed(2026)
 bal <- bal.tab(
   coins ~ income + xage + factor(female) + educdec +
-    black + num + factor(site) + hlthg + hlthf + hlthp,
+    black + num + factor(site) + health,
   data = randhealth_mean,
   un = TRUE
 )
@@ -477,59 +485,10 @@ g1 %>%summarise(
 
 
 
-```{r}
-coins_groups <- c(0, 25, 50, 95, 100)
-
-p_values <- sapply(coins_groups, function(c) {
-
-  d <- g1 %>% filter(coins == c)
-  
-
-    
-  d <- d %>%
-  dplyr::select(
-    attrition, income, xage, female, educdec,
-    black, num, site, hlthg, hlthf, hlthp
-  ) %>%
-  na.omit()
-
-  full <- lm(
-    attrition ~ income + xage + factor(female) + educdec +
-      black + num + hlthg + hlthf + hlthp, # exlude site since for coin 100 the categorcal value site has only 1 level
-    data = d
-  )
-
-  reduced <- lm(attrition ~ 1, data = d)
-
-  anova(reduced, full)$`Pr(>F)`[2]
-})
-
-results <- data.frame(
-  coins = coins_groups,
-  p_value = p_values,
-  p_adjusted = p.adjust(p_values, method = "holm")
-)
-
-results
-
-```
-Coins 0: Significant association with observed covariates.
-
-Coins 25: Significant association.
-
-Coins 50: Significant association.
-
-Coins 95: No significant association.
-
-Coins 100: No significant association.
-
 
 ## attrition post hoc
 ```{r}
 set.seed(2026)
-
-
-
 
 groups <- sort(unique(g1$coins))
 # all possible combinations
@@ -607,11 +566,49 @@ Because more people drop out of B treatment, your observed sample contains:
 A: a larger proportion of its original participants.
 B: a smaller proportion of its original participants.
 
+xtable(results)
 
 
 
+# within randomness test
 
+```{r}
+set.seed(2026)
+coins_groups <- c(0, 25, 50, 95, 100)
 
+p_values <- sapply(coins_groups, function(c) {
+
+  d <- g1 %>% filter(coins == c)
+  
+
+    
+  d <- d %>%
+  dplyr::select(
+    attrition, income, xage, female, educdec,
+    black, num, site, hlthg, hlthf, hlthp
+  ) %>%
+  na.omit()
+
+  full <- lm(
+    attrition ~ income + xage + factor(female) + educdec +
+      black + num + hlthg + hlthf + hlthp, # exlude site since for coin 100 the categorcal value site has only 1 level
+    data = d
+  )
+
+  reduced <- lm(attrition ~ 1, data = d)
+
+  anova(reduced, full)$`Pr(>F)`[2]
+})
+
+results <- data.frame(
+  coins = coins_groups,
+  p_value = p_values,
+  p_adjusted = p.adjust(p_values, method = "holm")
+)
+
+results
+
+```
 
 
 
@@ -619,12 +616,12 @@ B: a smaller proportion of its original participants.
 ```{r}
 # this is offset by year automatically
 pois_mod <- glm(
-  mdvis ~ factor(coins) + income + xage + factor(female) + educdec + black +num+ factor(site)+hlthg + hlthf +hlthp,
+  mdvis ~ factor(coins) + income + xage + factor(female) + educdec + black +num+ factor(site)+ health + offset(year),
   family = poisson(link = "log"),
   data = randhealth_mean)
 
 nb_mod <- MASS::glm.nb(
- mdvis ~ factor(coins) + income + xage + factor(female) + educdec + black +num+ factor(site)+hlthg + hlthf +hlthp,
+ mdvis ~ factor(coins) + income + xage + factor(female) + educdec + black +num+ factor(site)+ health + offset(year),
   data = randhealth_mean)
 
 
@@ -683,12 +680,14 @@ This negative association is reasonable because higher coinsurance rates are ass
 
 
 ```{r overdisp check1 pois, echo=TRUE}
+set.seed(2026)
 round(c(deviance_ratio = deviance(pois_mod) / df.residual(pois_mod),
         pearson_ratio  = sum(resid(pois_mod, type = "pearson")^2) / df.residual(pois_mod)), 4)
 ```
 
 
 ```{r overdisp check1 nb, echo=TRUE}
+set.seed(2026)
 round(c(deviance_ratio = deviance(nb_mod) / df.residual(nb_mod),
         pearson_ratio  = sum(resid(nb_mod, type = "pearson")^2) / df.residual(nb_mod)), 4)
 ```
@@ -696,6 +695,7 @@ round(c(deviance_ratio = deviance(nb_mod) / df.residual(nb_mod),
 
 
 ```{r check 2 nb}
+set.seed(2026)
 n_sims <- 500; n <- nrow(randhealth_mean)
 zero_p <- zero_nb <- max_p <- max_nb <- numeric(n_sims) # one value per simulated dataset
 for (s in 1:n_sims) {
@@ -748,7 +748,7 @@ binned_plot <- function(x, r, xlab, xlim = NULL, ylim = NULL) {   # drawn as arm
 }
 r_nb <- resid(pois_mod, type = "pearson")
 par(mfrow = c(1, 2), mar = c(4, 4, 1, 1))
-binned_plot(fitted(pois_mod), r_nb, "fitted mean count", xlim = c(0, 6))
+binned_plot(fitted(pois_mod), r_nb, "fitted mean count", xlim = c(0, 60))
 # needs fixing
 # binned_plot(randhealth$, r_nb, "roach1 (pretreatment count)")
 
@@ -790,7 +790,7 @@ binned_plot <- function(x, r, xlab, xlim = NULL, ylim = NULL) {   # drawn as arm
 }
 r_nb <- resid(nb_mod, type = "pearson")
 par(mfrow = c(1, 2), mar = c(4, 4, 1, 1))
-binned_plot(fitted(nb_mod), r_nb, "fitted mean count", xlim = c(0, 6))
+binned_plot(fitted(nb_mod), r_nb, "fitted mean count", xlim = c(0, 130))
 # needs fixing
 # binned_plot(randhealth$, r_nb, "roach1 (pretreatment count)")
 
