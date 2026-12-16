@@ -1,7 +1,7 @@
 <p align="center">
   <strong>STAT 507 · Autumn 2026</strong><br>
   Yizhou Li · Isaac Muhlestein · Joe Miller<br>
-  November 18, 2026
+  December 15, 2026
 </p>
 
 ## Project Overview
