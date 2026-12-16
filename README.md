@@ -1,15 +1,15 @@
-STAT 507 Final Project
+<p align="center">
+  <strong>STAT 507 · Autumn 2026</strong><br>
+  Yizhou Li · Isaac Muhlestein · Joe Miller<br>
+  November 18, 2026
+</p>
 
-Course: STAT 507, Autumn 2026
-Authors: Yizhou Li, Isaac Muhlestein, Joe Miller
-Project date: November 18, 2026
-
-Project Overview
+## Project Overview
 
 This project analyzes the RAND Health Insurance Experiment dataset (randhealth) to investigate medical utilization and its relationship with coinsurance and other individual characteristics.
 
 
-Data
+## Data
 
 The project uses the randhealth dataset from the R package camerondata.
 
@@ -24,7 +24,7 @@ The project uses the randhealth dataset from the R package camerondata.
 - Time variable: year
 
 
-Requirements
+## Requirements
 
 The following R packages are required to run the project:
 
