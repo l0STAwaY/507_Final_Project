@@ -548,30 +548,6 @@ results
 
 ```
 
-At the 5% significance level, we have evidence of differences between:
-- 0 and 50
-- 0 and 95
-- 0 and 100
-- 25 and 95
-- 25 and 100
-- 50 and 95
-- 95 and 100
-You do not have sufficient evidence of differences between:
-- 0 and 25
-- 25 and 50
-- 50 and 100
-
-limitation
-
-
-Does treatment assignment (coins) affect attrition after accounting for differences in the other variables?
-example
-
-Because more people drop out of B treatment, your observed sample contains:
-A: a larger proportion of its original participants.
-B: a smaller proportion of its original participants.
-
-xtable(results)
 
 
 
