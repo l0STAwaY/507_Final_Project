@@ -1,6 +1,6 @@
 ---
 title: "507 Project code"
-author: "Yizhou Li"
+author: "Yizhou Li, Isaac Muhlestein, Joe Miller"
 date: "2026-11-18"
 output:
   pdf_document:
