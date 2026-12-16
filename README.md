@@ -6,7 +6,7 @@
 
 ## Project Overview
 
-This project analyzes the RAND Health Insurance Experiment dataset (randhealth) to investigate medical utilization and its relationship with coinsurance and other individual characteristics.
+This project analyzes the RAND Health Insurance Experiment dataset (randhealth) to investigate medical utilization and its relationship with coinsurance.
 
 
 ## Data
