@@ -38,3 +38,4 @@ The following R packages are required to run the project:
 - `haven`
 - `cobalt`
 - `xtable`
+- `DHARMa`
