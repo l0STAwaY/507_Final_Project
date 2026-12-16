@@ -161,8 +161,7 @@ randhealth <- randhealth %>%
   ))
 
 variables <- c(
-  "coins", "income", "xage",
-  "female", "educdec", "black", "mdeoff", "pioff","num","health"
+  "coins", "income", "xage", "educdec", "mdeoff", "pioff","num","health"
 )
 
 
@@ -171,6 +170,8 @@ randhealth_mean <- randhealth %>%
   summarise(
     across(all_of(variables), ~ mean(.x, na.rm = TRUE)),
     site = first(site),
+    female = first(female),
+    black = first(black),
     year = n(),
     mdvis = sum(mdvis)
   ) %>% ungroup()
@@ -474,6 +475,10 @@ g1 %>%summarise(
   )
 
 
+
+
+
+
 # expected value uses p_hat, which is estimated from the data. The ordinary t-test treats 21% as fixed and does not account for uncertainty in that estimate.
 # so t test is not well defined 
 # t.test(
@@ -616,12 +621,12 @@ results
 ```{r}
 # this is offset by year automatically
 pois_mod <- glm(
-  mdvis ~ factor(coins) + income + xage + factor(female) + educdec + black +num+ factor(site)+ health + offset(year),
+  mdvis ~ factor(coins) + income + xage + factor(female) + educdec + black +num+ factor(site)+ health + offset(log(year)),
   family = poisson(link = "log"),
   data = randhealth_mean)
 
 nb_mod <- MASS::glm.nb(
- mdvis ~ factor(coins) + income + xage + factor(female) + educdec + black +num+ factor(site)+ health + offset(year),
+ mdvis ~ factor(coins) + income + xage + factor(female) + educdec + black +num+ factor(site)+ health + offset(log(year)),
   data = randhealth_mean)
 
 
@@ -714,6 +719,7 @@ negative binomial model fits the observed data much better than the Poisson mode
 
 
 
+
 ```{r check3 pois, fig.width=9, fig.height=3.3, out.width="92%"}
 set.seed(2026)
 # we used square root of n as the bin size
@@ -748,7 +754,10 @@ binned_plot <- function(x, r, xlab, xlim = NULL, ylim = NULL) {   # drawn as arm
 }
 r_nb <- resid(pois_mod, type = "pearson")
 par(mfrow = c(1, 2), mar = c(4, 4, 1, 1))
-binned_plot(fitted(pois_mod), r_nb, "fitted mean count", xlim = c(0, 60))
+binned_plot(fitted(pois_mod), r_nb, "fitted mean count", xlim = c(0, 40))
+
+
+
 # needs fixing
 # binned_plot(randhealth$, r_nb, "roach1 (pretreatment count)")
 
@@ -790,7 +799,7 @@ binned_plot <- function(x, r, xlab, xlim = NULL, ylim = NULL) {   # drawn as arm
 }
 r_nb <- resid(nb_mod, type = "pearson")
 par(mfrow = c(1, 2), mar = c(4, 4, 1, 1))
-binned_plot(fitted(nb_mod), r_nb, "fitted mean count", xlim = c(0, 130))
+binned_plot(fitted(nb_mod), r_nb, "fitted mean count", xlim = c(0, 40))
 # needs fixing
 # binned_plot(randhealth$, r_nb, "roach1 (pretreatment count)")
 
